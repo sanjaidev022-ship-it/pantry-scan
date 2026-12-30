@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PantryScan — Local Grocery Stock Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            canvas: '#F6F7F5',
+            ink: '#1E2421',
+            muted: '#64706A',
+            emeraldSoft: '#E8F5EE',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F6F7F5;
+      color: #1E2421;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    /* Scanner laser animation */
+    @keyframes scanLine {
+      0% { transform: translateY(0%); opacity: 0.4; }
+      50% { transform: translateY(200px); opacity: 1; }
+      100% { transform: translateY(0%); opacity: 0.4; }
+    }
+    .animate-scan {
+      animation: scanLine 2.4s ease-in-out infinite;
+    }
+    /* Modal fade/slide */
+    .modal-backdrop {
+      transition: opacity 0.2s ease;
+    }
+    .modal-panel {
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Main Mobile-First App Container -->
+  <div class="w-full max-w-md mx-auto flex-1 flex flex-col bg-canvas min-h-screen shadow-sm sm:my-4 sm:min-h-[calc(100vh-2rem)] sm:rounded-3xl sm:border sm:border-slate-200/80 overflow-hidden relative">
+
+    <!-- Top Header -->
+    <header class="px-5 pt-5 pb-3 bg-white/80 backdrop-blur-md border-b border-slate-200/70 sticky top-0 z-20">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+            <!-- Minimal barcode/leaf icon -->
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7V6a2 2 0 012-2h2m8 0h2a2 2 0 012 2v1M4 17v1a2 2 0 002 2h2m8 0h2a2 2 0 002-2v-1M7 10v4m3-5v6m4-6v6m3-5v4" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base font-bold tracking-tight text-ink leading-tight">PantryScan</h1>
+            <p class="text-[11px] font-medium text-muted flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
+              Offline • Local Storage
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <!-- Restock Alerts Button -->
+          <button id="openAlertsBtn" title="Restock Notifications" class="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span id="alertBadge" class="hidden absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">0</span>
+          </button>
+
+          <!-- Settings / Backup Button -->
+          <button id="openSettingsBtn" title="Data & Settings" class="p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Two Clear Action Modes: Stock In (+1) & Mark Used (-1) -->
+      <div class="grid grid-cols-2 gap-2.5 mt-4">
+        <button id="modeStockInBtn" class="flex items-center justify-center gap-2 py-3.5 px-3 rounded-2xl bg-emerald-600 text-white font-semibold text-sm shadow-sm shadow-emerald-600/20 hover:bg-emerald-700 active:scale-[0.98] transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Stock In</span>
+        </button>
+
+        <button id="modeMarkUsedBtn" class="flex items-center justify-center gap-2 py-3.5 px-3 rounded-2xl bg-slate-900 text-white font-semibold text-sm shadow-sm shadow-slate-900/15 hover:bg-slate-800 active:scale-[0.98] transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 12H4" />
+          </svg>
+          <span>Mark Used</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 px-5 py-4 space-y-4 overflow-y-auto pb-24">
+
+      <!-- Quick Summary Row -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="bg-white rounded-2xl p-3 border border-slate-200/70">
+          <p class="text-[11px] font-medium text-muted">Total Items</p>
+          <p id="statTotal" class="text-xl font-bold text-ink mt-0.5">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-3 border border-slate-200/70">
+          <p class="text-[11px] font-medium text-muted">In Stock</p>
+          <p id="statInStock" class="text-xl font-bold text-emerald-600 mt-0.5">0</p>
+        </div>
+        <div class="bg-white rounded-2xl p-3 border border-slate-200/70 cursor-pointer hover:border-amber-300 transition" id="statLowCard">
+          <p class="text-[11px] font-medium text-muted">Low / Out</p>
+          <p id="statLow" class="text-xl font-bold text-amber-600 mt-0.5">0</p>
+        </div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="relative">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+        </svg>
+        <input id="searchInput" type="text" placeholder="Search name, category, or barcode..." class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200/80 rounded-xl text-sm text-ink placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition" />
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="flex items-center gap-1.5 bg-slate-200/60 p-1 rounded-xl">
+        <button data-filter="all" class="filter-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold bg-white text-ink shadow-sm transition">
+          All
+        </button>
+        <button data-filter="low" class="filter-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-muted hover:text-ink transition">
+          Low / Out
+        </button>
+        <button data-filter="in" class="filter-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-muted hover:text-ink transition">
+          In Stock
+        </button>
+      </div>
+
+      <!-- Inventory List -->
+      <div id="inventoryList" class="space-y-2.5">
+        <!-- Populated dynamically by JS -->
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="hidden text-center py-10 px-4">
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-ink">No matching groceries</p>
+        <p class="text-xs text-muted mt-1">Tap <strong>Stock In</strong> to scan or add your first item.</p>
+      </div>
+    </main>
+
+    <!-- Bottom Sticky Restock Action Bar -->
+    <div class="px-5 py-3 bg-white/90 backdrop-blur-md border-t border-slate-200/70 sticky bottom-0 z-10 flex items-center justify-between gap-3">
+      <button id="bottomRestockBtn" class="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-semibold hover:bg-amber-100 active:scale-[0.98] transition">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+        </svg>
+        <span>Restock List & Email</span>
+      </button>
+    </div>
+
+    <!-- Toast Notification (with optional Undo) -->
+    <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 w-[calc(100%-2.5rem)] max-w-sm bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-lg flex items-center justify-between gap-3 opacity-0 pointer-events-none transition-all duration-200 z-50">
+      <span id="toastMsg" class="text-xs font-medium leading-snug"></span>
+      <button id="toastUndoBtn" class="hidden shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-emerald-300 text-xs font-semibold transition">
+        Undo
+      </button>
+    </div>
+
+  </div>
+
+  <!-- ================= MODALS ================= -->
+
+  <!-- 1. Scanner Modal -->
+  <div id="scannerModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm modal-backdrop">
+    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden modal-panel max-h-[92vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span id="scannerModeDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+          <h2 id="scannerModeTitle" class="text-base font-bold text-ink">Stock In (+1)</h2>
+        </div>
+        <button id="closeScannerBtn" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <!-- Camera Preview Box -->
+        <div class="relative w-full h-52 bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center">
+          <video id="scannerVideo" class="w-full h-full object-cover hidden" playsinline muted></video>
+          <!-- Scan Reticle -->
+          <div id="scannerOverlay" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div class="w-48 h-36 border-2 border-emerald-400/80 rounded-2xl relative overflow-hidden">
+              <div class="w-full h-0.5 bg-emerald-400 shadow-[0_0_8px_#34d399] animate-scan"></div>
+            </div>
+          </div>
+          <!-- Fallback Message -->
+          <div id="scannerFallback" class="text-center px-6">
+            <div class="w-11 h-11 rounded-2xl bg-slate-800 text-slate-300 flex items-center justify-center mx-auto mb-2.5">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
+            <p id="scannerStatusText" class="text-xs font-medium text-slate-300">Initializing camera scanner...</p>
+            <button id="retryCameraBtn" class="mt-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold transition">
+              Retry Camera
+            </button>
+          </div>
+        </div>
+
+        <!-- Manual Barcode / QR Entry -->
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1.5">Manual Code Entry</label>
+          <form id="manualCodeForm" class="flex gap-2">
+            <input id="manualCodeInput" type="text" placeholder="e.g. 4901234567890" class="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-ink focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" required />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 active:scale-95 transition">
+              Submit
+            </button>
+          </form>
+        </div>
+
+        <!-- Quick-Tap Demo Items (for fast testing) -->
+        <div>
+          <p class="text-xs font-semibold text-muted mb-2">Quick-Tap Demo Scan</p>
+          <div id="quickDemoChips" class="flex flex-wrap gap-2">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. New Item Prompt Modal (when scanning an unknown barcode in Stock In mode) -->
+  <div id="newItemModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm modal-backdrop">
+    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-ink">New Product Detected</h2>
+        <button id="closeNewItemBtn" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="newItemForm" class="p-5 space-y-4">
+        <div class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+          <span class="text-xs text-muted font-medium">Scanned Code</span>
+          <span id="newItemCodeDisplay" class="text-xs font-mono font-semibold text-ink"></span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1">Item Name</label>
+          <input id="newItemName" type="text" placeholder="e.g. Organic Whole Milk" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-ink focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" required />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Category</label>
+            <select id="newItemCategory" class="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-ink focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500">
+              <option value="Pantry">Pantry</option>
+              <option value="Fridge">Fridge</option>
+              <option value="Dairy">Dairy</option>
+              <option value="Produce">Produce</option>
+              <option value="Household">Household</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Low-Stock Alert At</label>
+            <input id="newItemThreshold" type="number" min="0" value="1" class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-ink focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500" required />
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition shadow-sm">
+          Add to Stock (+1)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Restock Notifications & Email Modal -->
+  <div id="alertsModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm modal-backdrop">
+    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden modal-panel max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-ink">Restock Notifications</h2>
+        <button id="closeAlertsBtn" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 overflow-y-auto">
+        <!-- Preview of Low Stock Items -->
+        <div class="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-amber-900">Items Needing Restock</span>
+            <span id="modalLowCount" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900">0</span>
+          </div>
+          <ul id="restockPreviewList" class="text-xs text-amber-900/90 space-y-1.5">
+            <!-- Populated by JS -->
+          </ul>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="space-y-2.5">
+          <button id="sendPushBtn" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 active:scale-[0.98] transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span>Send Push Notification</span>
+          </button>
+
+          <button id="sendEmailBtn" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+            <span>Open Restock Email</span>
+          </button>
+
+          <button id="copyListBtn" class="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-100 text-ink text-xs font-semibold hover:bg-slate-200 active:scale-[0.98] transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            <span>Copy / Share Shopping List</span>
+          </button>
+        </div>
+        <p class="text-[11px] text-muted text-center leading-relaxed">
+          All alerts run locally in your browser using the native Notification API and mailto/share links — zero servers required.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Settings / Local Data Backup Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm modal-backdrop">
+    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden modal-panel">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-ink">Local Data & Backup</h2>
+        <button id="closeSettingsBtn" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-3">
+        <button id="exportJsonBtn" class="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:bg-slate-100 transition text-left">
+          <div>
+            <p class="text-sm font-semibold text-ink">Export JSON Backup</p>
+            <p class="text-[11px] text-muted">Download your entire local inventory file</p>
+          </div>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+        </button>
+
+        <label class="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:bg-slate-100 transition cursor-pointer">
+          <div>
+            <p class="text-sm font-semibold text-ink">Import JSON Backup</p>
+            <p class="text-[11px] text-muted">Restore from a previously exported file</p>
+          </div>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <input id="importJsonInput" type="file" accept="application/json" class="hidden" />
+        </label>
+
+        <button id="resetDemoBtn" class="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-red-50 border border-red-200/70 hover:bg-red-100 transition text-left">
+          <div>
+            <p class="text-sm font-semibold text-red-700">Reset Demo Data</p>
+            <p class="text-[11px] text-red-600/80">Restore the default starter grocery list</p>
+          </div>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    (function () {
+      const STORAGE_KEY = 'pantryscan_inventory_v1';
+
+      // Starter demo data
+      const DEMO_ITEMS = [
+        { code: '4901234000011', name: 'Whole Milk (1L)', category: 'Dairy', qty: 1, threshold: 1 },
+        { code: '4901234000028', name: 'Free-Range Eggs (10pc)', category: 'Fridge', qty: 0, threshold: 1 },
+        { code: '4901234000035', name: 'Jasmine Rice (5kg)', category: 'Pantry', qty: 2, threshold: 1 },
+        { code: '4901234000042', name: 'Arabica Coffee Beans', category: 'Pantry', qty: 1, threshold: 1 },
+        { code: '4901234000059', name: 'Extra Virgin Olive Oil', category: 'Pantry', qty: 3, threshold: 1 },
+      ];
+
+      // App State
+      let items = loadItems();
+      let currentFilter = 'all';
+      let currentMode = 'in'; // 'in' or 'use'
+      let lastUndoAction = null;
+      let toastTimer = null;
+      let videoStream = null;
+      let scanInterval = null;
+      let barcodeDetector = null;
+      let pendingNewCode = null;
+
+      // DOM References
+      const inventoryList = document.getElementById('inventoryList');
+      const emptyState = document.getElementById('emptyState');
+      const searchInput = document.getElementById('searchInput');
+      const statTotal = document.getElementById('statTotal');
+      const statInStock = document.getElementById('statInStock');
+      const statLow = document.getElementById('statLow');
+      const alertBadge = document.getElementById('alertBadge');
+      const filterTabs = document.querySelectorAll('.filter-tab');
+
+      // Load/Save LocalStorage
+      function loadItems() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (err) {
+          console.error('Failed to read localStorage:', err);
+        }
+        return JSON.parse(JSON.stringify(DEMO_ITEMS));
+      }
+
+      function saveItems() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+        } catch (err) {
+          console.error('Failed to save localStorage:', err);
+        }
+      }
+
+      // Render Inventory & Stats
+      function render() {
+        const query = searchInput.value.trim().toLowerCase();
+
+        // Stats
+        const total = items.length;
+        const lowItems = items.filter((i) => i.qty <= i.threshold);
+        const inStockItems = items.filter((i) => i.qty > i.threshold);
+
+        statTotal.textContent = total;
+        statInStock.textContent = inStockItems.length;
+        statLow.textContent = lowItems.length;
+
+        if (lowItems.length > 0) {
+          alertBadge.textContent = lowItems.length;
+          alertBadge.classList.remove('hidden');
+        } else {
+          alertBadge.classList.add('hidden');
+        }
+
+        // Filter
+        const filtered = items.filter((item) => {
+          const matchesQuery =
+            item.name.toLowerCase().includes(query) ||
+            item.category.toLowerCase().includes(query) ||
+            item.code.toLowerCase().includes(query);
+          if (!matchesQuery) return false;
+          if (currentFilter === 'low') return item.qty <= item.threshold;
+          if (currentFilter === 'in') return item.qty > item.threshold;
+          return true;
+        });
+
+        // Sort: out of stock & low stock first
+        filtered.sort((a, b) => {
+          const aLow = a.qty <= a.threshold ? 0 : 1;
+          const bLow = b.qty <= b.threshold ? 0 : 1;
+          if (aLow !== bLow) return aLow - bLow;
+          return a.name.localeCompare(b.name);
+        });
+
+        inventoryList.innerHTML = '';
+        if (filtered.length === 0) {
+          emptyState.classList.remove('hidden');
+        } else {
+          emptyState.classList.add('hidden');
+          filtered.forEach((item) => {
+            const isOut = item.qty === 0;
+            const isLow = item.qty <= item.threshold;
+
+            const badgeHTML = isOut
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">Out</span>`
+              : isLow
+              ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">Low</span>`
+              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">OK</span>`;
+
+            const card = document.createElement('div');
+            card.className = 'bg-white rounded-2xl p-3.5 border border-slate-200/70 flex items-center justify-between gap-3 shadow-[0_1px_2px_rgba(0,0,0,0.02)]';
+            card.innerHTML = `
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <p class="text-sm font-semibold text-ink truncate">${escapeHtml(item.name)}</p>
+                  ${badgeHTML}
+                </div>
+                <div class="flex items-center gap-2 mt-1 text-[11px] text-muted">
+                  <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">${escapeHtml(item.category)}</span>
+                  <span class="font-mono truncate">${escapeHtml(item.code)}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button data-action="dec" data-code="${escapeHtml(item.code)}" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-90 text-ink font-bold flex items-center justify-center transition" aria-label="Decrease quantity">−</button>
+                <span class="w-7 text-center text-sm font-bold ${isOut ? 'text-red-600' : isLow ? 'text-amber-600' : 'text-ink'}">${item.qty}</span>
+                <button data-action="inc" data-code="${escapeHtml(item.code)}" class="w-8 h-8 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-90 text-emerald-700 font-bold flex items-center justify-center transition" aria-label="Increase quantity">+</button>
+              </div>
+            `;
+            inventoryList.appendChild(card);
+          });
+        }
+
+        renderDemoChips();
+      }
+
+      function renderDemoChips() {
+        const container = document.getElementById('quickDemoChips');
+        container.innerHTML = '';
+        DEMO_ITEMS.forEach((demo) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-medium text-ink transition active:scale-95 border border-slate-200/60';
+          btn.textContent = demo.name.split(' (')[0];
+          btn.addEventListener('click', () => handleScannedCode(demo.code));
+          container.appendChild(btn);
+        });
+      }
+
+      // Handle Scanned Code (from Camera, Manual, or Quick-Tap)
+      function handleScannedCode(rawCode) {
+        const code = rawCode.trim();
+        if (!code) return;
+
+        const existing = items.find((i) => i.code === code);
+        closeScanner();
+
+        if (currentMode === 'in') {
+          if (existing) {
+            const prevQty = existing.qty;
+            existing.qty += 1;
+            saveItems();
+            render();
+            showToast(`+1 ${existing.name} (Stock: ${existing.qty})`, () => {
+              existing.qty = prevQty;
+              saveItems();
+              render();
+            });
+          } else {
+            // Open New Item prompt
+            pendingNewCode = code;
+            document.getElementById('newItemCodeDisplay').textContent = code;
+            document.getElementById('newItemName').value = '';
+            document.getElementById('newItemCategory').value = 'Pantry';
+            document.getElementById('newItemThreshold').value = '1';
+            openModal('newItemModal');
+          }
+        } else {
+          // Mark Used (-1)
+          if (!existing) {
+            showToast(`Code "${code}" not found in stock.`);
+            return;
+          }
+          if (existing.qty === 0) {
+            showToast(`${existing.name} is already out of stock (0).`);
+            return;
+          }
+          const prevQty = existing.qty;
+          existing.qty = Math.max(0, existing.qty - 1);
+          saveItems();
+          render();
+          showToast(`Used 1 ${existing.name} (Left: ${existing.qty})`, () => {
+            existing.qty = prevQty;
+            saveItems();
+            render();
+          });
+        }
+      }
+
+      // Quick +/- buttons in list
+      inventoryList.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const code = btn.dataset.code;
+        const action = btn.dataset.action;
+        const item = items.find((i) => i.code === code);
+        if (!item) return;
+
+        const prevQty = item.qty;
+        if (action === 'inc') {
+          item.qty += 1;
+          saveItems();
+          render();
+          showToast(`+1 ${item.name} (Stock: ${item.qty})`, () => {
+            item.qty = prevQty;
+            saveItems();
+            render();
+          });
+        } else if (action === 'dec') {
+          if (item.qty === 0) return;
+          item.qty -= 1;
+          saveItems();
+          render();
+          showToast(`−1 ${item.name} (Left: ${item.qty})`, () => {
+            item.qty = prevQty;
+            saveItems();
+            render();
+          });
+        }
+      });
+
+      // Toast Notification Helper
+      function showToast(msg, undoCallback = null) {
+        const toast = document.getElementById('toast');
+        const toastMsg = document.getElementById('toastMsg');
+        const toastUndoBtn = document.getElementById('toastUndoBtn');
+
+        toastMsg.textContent = msg;
+        lastUndoAction = undoCallback;
+
+        if (undoCallback) {
+          toastUndoBtn.classList.remove('hidden');
+        } else {
+          toastUndoBtn.classList.add('hidden');
+        }
+
+        toast.classList.remove('opacity-0', 'pointer-events-none');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0', 'pointer-events-none');
+        }, 4200);
+      }
+
+      document.getElementById('toastUndoBtn').addEventListener('click', () => {
+        if (lastUndoAction) {
+          lastUndoAction();
+          lastUndoAction = null;
+          document.getElementById('toast').classList.add('opacity-0', 'pointer-events-none');
+        }
+      });
+
+      // Modal Helpers
+      function openModal(id) {
+        document.getElementById(id).classList.remove('hidden');
+      }
+      function closeModal(id) {
+        document.getElementById(id).classList.add('hidden');
+      }
+
+      // Camera Scanner Logic (BarcodeDetector API + Graceful Fallback)
+      async function openScanner(mode) {
+        currentMode = mode;
+        const dot = document.getElementById('scannerModeDot');
+        const title = document.getElementById('scannerModeTitle');
+        if (mode === 'in') {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+          title.textContent = 'Stock In (+1)';
+        } else {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-900';
+          title.textContent = 'Mark Used (−1)';
+        }
+        document.getElementById('manualCodeInput').value = '';
+        openModal('scannerModal');
+        startCamera();
+      }
+
+      async function startCamera() {
+        const video = document.getElementById('scannerVideo');
+        const overlay = document.getElementById('scannerOverlay');
+        const fallback = document.getElementById('scannerFallback');
+        const statusText = document.getElementById('scannerStatusText');
+
+        stopCamera();
+        video.classList.add('hidden');
+        overlay.classList.add('hidden');
+        fallback.classList.remove('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          statusText.textContent = 'Camera unavailable in this browser. Use manual entry or quick-tap below.';
+          return;
+        }
+
+        if (!('BarcodeDetector' in window)) {
+          statusText.textContent = 'BarcodeDetector API not supported on this device. Use manual entry or quick-tap below.';
+          return;
+        }
+
+        try {
+          barcodeDetector = new BarcodeDetector({
+            formats: ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'code_128'],
+          });
+          videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment' },
+            audio: false,
+          });
+          video.srcObject = videoStream;
+          await video.play();
+          fallback.classList.add('hidden');
+          video.classList.remove('hidden');
+          overlay.classList.remove('hidden');
+
+          scanInterval = setInterval(async () => {
+            try {
+              const barcodes = await barcodeDetector.detect(video);
+              if (barcodes.length > 0 && barcodes[0].rawValue) {
+                handleScannedCode(barcodes[0].rawValue);
+              }
+            } catch (_) {
+              // ignore single frame detection errors
+            }
+          }, 300);
+        } catch (err) {
+          statusText.textContent = 'Camera permission denied or blocked. Use manual entry or quick-tap below.';
+        }
+      }
+
+      function stopCamera() {
+        if (scanInterval) {
+          clearInterval(scanInterval);
+          scanInterval = null;
+        }
+        if (videoStream) {
+          videoStream.getTracks().forEach((t) => t.stop());
+          videoStream = null;
+        }
+      }
+
+      function closeScanner() {
+        stopCamera();
+        closeModal('scannerModal');
+      }
+
+      // Wire Mode Buttons & Scanner Modal
+      document.getElementById('modeStockInBtn').addEventListener('click', () => openScanner('in'));
+      document.getElementById('modeMarkUsedBtn').addEventListener('click', () => openScanner('use'));
+      document.getElementById('closeScannerBtn').addEventListener('click', closeScanner);
+      document.getElementById('retryCameraBtn').addEventListener('click', startCamera);
+
+      document.getElementById('manualCodeForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleScannedCode(document.getElementById('manualCodeInput').value);
+      });
+
+      // New Item Form
+      document.getElementById('closeNewItemBtn').addEventListener('click', () => closeModal('newItemModal'));
+      document.getElementById('newItemForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!pendingNewCode) return;
+        const name = document.getElementById('newItemName').value.trim();
+        const category = document.getElementById('newItemCategory').value;
+        const threshold = Math.max(0, parseInt(document.getElementById('newItemThreshold').value, 10) || 1);
+
+        items.push({
+          code: pendingNewCode,
+          name,
+          category,
+          qty: 1,
+          threshold,
+        });
+        saveItems();
+        render();
+        closeModal('newItemModal');
+        showToast(`Added ${name} (Stock: 1)`);
+        pendingNewCode = null;
+      });
+
+      // Filter Tabs & Search
+      filterTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          currentFilter = tab.dataset.filter;
+          filterTabs.forEach((t) => {
+            t.className = 'filter-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-muted hover:text-ink transition';
+          });
+          tab.className = 'filter-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold bg-white text-ink shadow-sm transition';
+          render();
+        });
+      });
+
+      document.getElementById('statLowCard').addEventListener('click', () => {
+        document.querySelector('.filter-tab[data-filter="low"]').click();
+      });
+
+      searchInput.addEventListener('input', render);
+
+      // Restock Alerts & Email Modal
+      function openAlertsModal() {
+        const lowItems = items.filter((i) => i.qty <= i.threshold);
+        const listEl = document.getElementById('restockPreviewList');
+        document.getElementById('modalLowCount').textContent = lowItems.length;
+
+        if (lowItems.length === 0) {
+          listEl.innerHTML = `<li class="text-emerald-700 font-medium">Everything is well stocked!</li>`;
+        } else {
+          listEl.innerHTML = lowItems
+            .map((i) => `<li>• <strong>${escapeHtml(i.name)}</strong> (${i.qty === 0 ? 'Out of stock' : `${i.qty} left`})</li>`)
+            .join('');
+        }
+        openModal('alertsModal');
+      }
+
+      document.getElementById('openAlertsBtn').addEventListener('click', openAlertsModal);
+      document.getElementById('bottomRestockBtn').addEventListener('click', openAlertsModal);
+      document.getElementById('closeAlertsBtn').addEventListener('click', () => closeModal('alertsModal'));
+
+      function getRestockText() {
+        const lowItems = items.filter((i) => i.qty <= i.threshold);
+        if (lowItems.length === 0) return 'All home groceries are currently well stocked!';
+        const lines = lowItems.map(
+          (i) => `- ${i.name} [${i.category}] — ${i.qty === 0 ? 'OUT OF STOCK' : `${i.qty} left`}`
+        );
+        return `Grocery Restock List (${new Date().toLocaleDateString()}):\n\n${lines.join('\n')}\n\nSent from PantryScan`;
+      }
+
+      // Native Browser Push Notification (offline-friendly)
+      document.getElementById('sendPushBtn').addEventListener('click', async () => {
+        const lowItems = items.filter((i) => i.qty <= i.threshold);
+        const body = lowItems.length
+          ? `${lowItems.length} item(s) low/out: ${lowItems.map((i) => i.name).join(', ')}`
+          : 'All your groceries are well stocked!';
+
+        if (!('Notification' in window)) {
+          showToast('Browser Notifications not supported here.');
+          return;
+        }
+
+        let permission = Notification.permission;
+        if (permission === 'default') {
+          permission = await Notification.requestPermission();
+        }
+
+        if (permission === 'granted') {
+          new Notification('PantryScan — Restock Reminder', { body });
+          showToast('Push notification sent!');
+        } else {
+          showToast('Notification permission blocked in browser.');
+        }
+      });
+
+      // Open mailto: Email
+      document.getElementById('sendEmailBtn').addEventListener('click', () => {
+        const subject = encodeURIComponent('Grocery Restock List');
+        const body = encodeURIComponent(getRestockText());
+        window.location.href = `mailto:?subject=${subject}&body=${body}`;
+      });
+
+      // Copy / Share List (uses execCommand fallback for iframe safety)
+      document.getElementById('copyListBtn').addEventListener('click', async () => {
+        const text = getRestockText();
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: 'Grocery Restock List', text });
+            return;
+          } catch (_) {
+            // fallback to copy
+          }
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('Restock list copied to clipboard!');
+      });
+
+      // Settings / Backup Modal
+      document.getElementById('openSettingsBtn').addEventListener('click', () => openModal('settingsModal'));
+      document.getElementById('closeSettingsBtn').addEventListener('click', () => closeModal('settingsModal'));
+
+      // Export JSON
+      document.getElementById('exportJsonBtn').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pantryscan-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Backup exported as JSON.');
+      });
+
+      // Import JSON
+      document.getElementById('importJsonInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (!Array.isArray(parsed)) throw new Error('Invalid format');
+            items = parsed;
+            saveItems();
+            render();
+            closeModal('settingsModal');
+            showToast(`Imported ${items.length} items successfully.`);
+          } catch (err) {
+            showToast('Invalid JSON backup file.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      // Reset Demo Data
+      document.getElementById('resetDemoBtn').addEventListener('click', () => {
+        items = JSON.parse(JSON.stringify(DEMO_ITEMS));
+        saveItems();
+        render();
+        closeModal('settingsModal');
+        showToast('Demo data restored.');
+      });
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, (m) => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        }[m]));
+      }
+
+      // Initialize
+      render();
+    })();
+  </script>
+</body>
+</html>
